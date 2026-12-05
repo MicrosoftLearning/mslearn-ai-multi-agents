@@ -32,6 +32,8 @@ module resources 'resources.bicep' = {
 
 output AZURE_RESOURCE_GROUP_NAME string = resourceGroup().name
 output AZURE_CONTAINER_APP_NAME string = resources.outputs.containerAppName
+output AZURE_CONTAINER_REGISTRY_NAME string = resources.outputs.containerRegistryName
+output AZURE_CONTAINER_REGISTRY_ENDPOINT string = resources.outputs.containerRegistryEndpoint
 output MCP_SERVER_URL string = resources.outputs.mcpServerUrl
 output MCP_TOKEN_SCOPE string = resources.outputs.mcpTokenScope
 output MCP_ENTRA_CLIENT_ID string = mcpEntraClientId

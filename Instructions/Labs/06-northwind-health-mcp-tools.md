@@ -27,13 +27,13 @@ By the end of this exercise, you will be able to:
 - Validate tool results and route failures to a safe fallback pipeline.
 - Apply catalog versioning, dependency, and deprecation metadata to tool selection.
 
-> **Important**: Azure Container Apps and Log Analytics are billable. Complete the local protocol tasks first, and run `azd down --purge` immediately after lab completion to save on Azure costs.
+> **Important**: Azure Container Apps, Azure Container Registry, and Log Analytics are billable. Complete the local protocol tasks first, and run `azd down --purge` immediately after lab completion to save on Azure costs.
 
 > **Important - Docker is required:** Install and start [Docker Desktop](https://docs.docker.com/desktop/) on Windows/macOS or Docker Engine on Linux. Local MCP exercises run in Python, but `azd deploy` builds the container locally from the lab's `Dockerfile`. Provisioning alone does not satisfy this requirement.
 
 ## Task 1: Prepare the lab
 
-You need [Python 3.11 or later](https://www.python.org/downloads/), [Git](https://git-scm.com/downloads), [Visual Studio Code](https://code.visualstudio.com/download), [Docker Desktop or Docker Engine](https://docs.docker.com/get-docker/), [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), [Azure Developer CLI](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd), and the VS Code [Python](https://marketplace.visualstudio.com/items?itemName=ms-python.python) and [Bicep](https://marketplace.visualstudio.com/items?itemName=ms-azuretools.vscode-bicep) extensions. For Azure work, you need a precreated resource group or permission to create one, plus permission to create a Log Analytics workspace, a Container Apps environment, and a Container App. Use only the synthetic assets supplied with this lab.
+You need [Python 3.11 or later](https://www.python.org/downloads/), [Git](https://git-scm.com/downloads), [Visual Studio Code](https://code.visualstudio.com/download), [Docker Desktop or Docker Engine](https://docs.docker.com/get-docker/), [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), [Azure Developer CLI](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd), and the VS Code [Python](https://marketplace.visualstudio.com/items?itemName=ms-python.python) and [Bicep](https://marketplace.visualstudio.com/items?itemName=ms-azuretools.vscode-bicep) extensions. For Azure work, you need a precreated resource group or permission to create one, plus permission to create a Log Analytics workspace, a Container Apps environment, a Container App, a Basic Azure Container Registry, and a user-assigned managed identity. You also need permission to assign the registry-scoped `AcrPull` role to that identity and to push images to the registry (for example, Contributor access plus Role Based Access Control Administrator access scoped to the lab resource group). In Microsoft Entra ID, you need permission to create and manage the lab API application registration and authorize Azure CLI for its delegated scope. Use only the synthetic assets supplied with this lab.
 
 **Clone and open the repository**
 
@@ -321,7 +321,7 @@ python -m src.main call --server-url http://127.0.0.1:8000/mcp --request assets/
 1. Review the cost warning.
 2. Sign in interactively and create an isolated environment.
 
-`azd` provisions hosting and monitoring resources; deployment of the completed MCP server is separate.
+`azd` provisions hosting, a Basic container registry, an image-pull managed identity, and monitoring resources; deployment of the completed MCP server is separate. The template grants the pull identity registry-scoped `AcrPull` access, disables registry admin credentials, and tags the Container App with `azd-service-name: mcp` so `azd deploy` can locate it.
 
 3. Set `$azureRegion` to an approved region that supports the required services.
 4. Replace the example value `eastus2` if needed.
@@ -347,14 +347,36 @@ azd env set AZURE_RESOURCE_GROUP $resourceGroupName
 $tenantId = az account show --query tenantId -o tsv
 $app = az ad app create --display-name "lab06-mcp-api-$((Get-Random))" | ConvertFrom-Json
 $scopeId = [guid]::NewGuid().ToString()
-$body = @{ identifierUris = @("api://$($app.appId)"); api = @{ oauth2PermissionScopes = @(@{ adminConsentDescription = 'Call the Northwind MCP lab API'; adminConsentDisplayName = 'Call Northwind MCP API'; id = $scopeId; isEnabled = $true; type = 'User'; userConsentDescription = 'Call the Northwind MCP lab API'; userConsentDisplayName = 'Call Northwind MCP API'; value = 'access_as_user' }) } } | ConvertTo-Json -Depth 8 -Compress
+$body = @{
+  identifierUris = @("api://$($app.appId)")
+  api = @{
+    requestedAccessTokenVersion = 2
+    oauth2PermissionScopes = @(@{
+      adminConsentDescription = 'Call the Northwind MCP lab API'
+      adminConsentDisplayName = 'Call Northwind MCP API'
+      id = $scopeId
+      isEnabled = $true
+      type = 'User'
+      userConsentDescription = 'Call the Northwind MCP lab API'
+      userConsentDisplayName = 'Call Northwind MCP API'
+      value = 'access_as_user'
+    })
+    preAuthorizedApplications = @(@{
+      appId = '04b07795-8ddb-461a-bbee-02f9e1bf7b46'
+      delegatedPermissionIds = @($scopeId)
+    })
+  }
+} | ConvertTo-Json -Depth 8 -Compress
 $manifestPath = Join-Path $PWD '.lab06-app-manifest.json'
 $body | Set-Content $manifestPath -Encoding utf8
 try {
   az rest --method PATCH --url "https://graph.microsoft.com/v1.0/applications/$($app.id)" --headers Content-Type=application/json --body "@$manifestPath"
+  if ($LASTEXITCODE -ne 0) { throw 'Could not configure the lab API scope and authorized Azure CLI client. Check application ownership and tenant policy.' }
 } finally {
   Remove-Item $manifestPath -ErrorAction SilentlyContinue
 }
+az login --tenant $tenantId --scope "api://$($app.appId)/access_as_user"
+if ($LASTEXITCODE -ne 0) { throw 'Azure CLI sign-in to the lab API failed. Resolve the authorization error before provisioning.' }
 azd env set MCP_ENTRA_CLIENT_ID $app.appId
 azd env set MCP_ENTRA_TENANT_ID $tenantId
 azd env set MCP_ENTRA_APP_OBJECT_ID $app.id
@@ -367,12 +389,12 @@ azd env get-values | Out-File .env -Encoding utf8
 
 **Verify the generated environment**
 
-8. After provisioning succeeds, validate that `.env` includes `MCP_ENTRA_CLIENT_ID`, `MCP_ENTRA_TENANT_ID`, `MCP_SERVER_URL`, and `MCP_TOKEN_SCOPE`. These values allow the completed client to authenticate to the deployed MCP endpoint.
+8. After provisioning succeeds, validate that `.env` includes `MCP_ENTRA_CLIENT_ID`, `MCP_ENTRA_TENANT_ID`, `MCP_SERVER_URL`, `MCP_TOKEN_SCOPE`, `AZURE_CONTAINER_REGISTRY_NAME`, and `AZURE_CONTAINER_REGISTRY_ENDPOINT`. The MCP values support remote authentication; the registry outputs let `azd deploy` publish the completed image.
 9. Do not add API keys, passwords, patient identifiers, or access tokens to `.env`.
 
 The remote endpoint uses Microsoft Entra authentication. Its bootstrap image listens on port 80; Task 7 changes ingress to port 8000 before deploying the MCP server.
 
-10. Have an administrator grant the signed-in lab users consent to the API scope before remote MCP validation.
+10. The application manifest authorizes Azure CLI to request `access_as_user` for this lab API. An application owner can normally configure this without a tenant administrator; it does not grant tenant-wide access to other APIs. If tenant policy prevents the change or sign-in still requires administrator approval, use a host-provided authorized configuration or complete the local tasks. Do not disable endpoint authentication.
 11. Do not send credentials in MCP arguments or log payloads.
 
 > **Network access for this lab:** The Bicep template enables native external ingress on the Container App so the local client can validate the deployed MCP endpoint. Microsoft Entra authentication still protects the endpoint. Production environments should use an approved private access path where required.
@@ -393,12 +415,18 @@ az containerapp ingress update `
   --name $containerAppName `
   --resource-group $resourceGroupName `
   --target-port 8000
-azd deploy
+if ($LASTEXITCODE -ne 0) { throw 'Could not set the MCP ingress port.' }
+azd deploy --service mcp
+if ($LASTEXITCODE -ne 0) { throw 'MCP image deployment failed. Resolve the build, registry, or image-pull error before remote validation.' }
+$deployedImage = az containerapp show --name $containerAppName --resource-group $resourceGroupName --query 'properties.template.containers[0].image' -o tsv
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($deployedImage) -or -not $deployedImage.StartsWith("$($values.AZURE_CONTAINER_REGISTRY_ENDPOINT)/")) {
+  throw 'The Container App is not using the lab registry image. A successful local Docker build does not deploy the MCP server.'
+}
 $env:MCP_SERVER_URL = $values.MCP_SERVER_URL
 $env:MCP_TOKEN_SCOPE = $values.MCP_TOKEN_SCOPE
 ```
 
-The client uses `DefaultAzureCredential` and `MCP_TOKEN_SCOPE` to authenticate.
+The client uses `DefaultAzureCredential` and `MCP_TOKEN_SCOPE` to authenticate. The requested scope remains `api://<client-id>/.default`, but a v2 access token uses the API's bare client ID as its `aud` claim. The template accepts both exact audience forms and explicitly authorizes Azure CLI as the lab's calling application.
 
 3. Verify the deployed authentication and identity boundaries before sending an authenticated request:
 
@@ -409,13 +437,15 @@ $auth = az containerapp auth show --name $containerAppName --resource-group $res
 $expectedAudience = "api://$($values.MCP_ENTRA_CLIENT_ID)"
 if ($auth.globalValidation.unauthenticatedClientAction -ne 'Return401') { throw 'Anonymous requests are not configured for HTTP 401 rejection' }
 if ($auth.identityProviders.azureActiveDirectory.validation.allowedAudiences -notcontains $expectedAudience) { throw 'The configured token audience is incorrect' }
+if ($auth.identityProviders.azureActiveDirectory.validation.allowedAudiences -notcontains $values.MCP_ENTRA_CLIENT_ID) { throw 'The v2 client-ID token audience is missing' }
+if ($auth.identityProviders.azureActiveDirectory.validation.defaultAuthorizationPolicy.allowedApplications -notcontains '04b07795-8ddb-461a-bbee-02f9e1bf7b46') { throw 'Azure CLI is not authorized by the Container App policy' }
 if ($env:MCP_TOKEN_SCOPE -ne "$expectedAudience/.default") { throw 'MCP_TOKEN_SCOPE does not match the protected API audience' }
 $managedIdentityPrincipalId = az containerapp identity show --name $containerAppName --resource-group $resourceGroupName --query principalId -o tsv
 if ([string]::IsNullOrWhiteSpace($managedIdentityPrincipalId)) { throw 'The Container App managed identity is missing' }
 'REMOTE_BOUNDARIES_VALIDATED'
 ```
 
-Expect `REMOTE_BOUNDARIES_VALIDATED`. These checks prove anonymous rejection, the allowed token audience, the requested scope, and the presence of the workload managed identity. They do not prove that a private network path exists.
+Expect `REMOTE_BOUNDARIES_VALIDATED`. These checks prove anonymous rejection, both allowed token audience forms, the authorized Azure CLI client, the requested scope, and the presence of the workload managed identity. They do not prove that a private network path exists. Authentication configuration updates can take time to propagate; if a valid token initially receives HTTP 403, verify the audience and client policy, then retry after the update has taken effect without disabling authentication.
 
 4. Do not acquire, paste, or print the token manually.
 5. Run discovery and both tool requests against the remote MCP endpoint:
@@ -428,7 +458,7 @@ python -m src.main call --server-url $env:MCP_SERVER_URL --request assets/reques
 
 Compare the remote output with the Task 4 examples. Confirm that discovery returns both tools with their `name`, `description`, and `inputSchema`, and that the drug and capacity requests return the exact synthetic results shown in Task 4. Remote log inspection is not required; you verified the scrubbed-log behavior during local validation in Task 5.
 
-6. If the client reports a consent or authorization error, confirm that an administrator granted the signed-in user access to the API scope created during provisioning. If `MCP_TOKEN_SCOPE` is missing for a non-local URL, the client must fail with `MCP_TOKEN_SCOPE is required for a remote MCP server` before opening an HTTP session.
+6. If the client reports a consent or authorization error, confirm that the lab API exposes the enabled `access_as_user` scope and lists Azure CLI (`04b07795-8ddb-461a-bbee-02f9e1bf7b46`) under **Expose an API > Authorized client applications** with that scope selected. Repeat the Task 6 sign-in with the explicit `access_as_user` scope; keep `MCP_TOKEN_SCOPE` set to the generated `/.default` value. If tenant policy requires administrator approval, use the hosted environment's approved configuration rather than bypassing authentication. If `MCP_TOKEN_SCOPE` is missing for a non-local URL, the client must fail with `MCP_TOKEN_SCOPE is required for a remote MCP server` before opening an HTTP session. If MCP initialization waits without completing, verify that deployment succeeded and that the Container App no longer uses `mcr.microsoft.com/k8se/quickstart:latest`.
 
 **Run the final checks**
 
