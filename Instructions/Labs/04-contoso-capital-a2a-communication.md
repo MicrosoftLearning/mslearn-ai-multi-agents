@@ -31,7 +31,19 @@ By the end of this exercise, you will be able to:
 
 ## Task 1: Prepare the lab
 
-Use [Python 3.11+](https://www.python.org/downloads/), [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli)/[Bicep](https://learn.microsoft.com/azure/azure-resource-manager/bicep/install), [Azure Developer CLI (`azd`)](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd), [Visual Studio Code](https://code.visualstudio.com/download), and an authenticated subscription. You need permission to create Foundry, Cosmos DB, and data-plane role assignments. The examples use local port 8000; you can select another free port.
+Use [Python 3.11+](https://www.python.org/downloads/), [PowerShell 7 or later](https://learn.microsoft.com/powershell/scripting/install/install-powershell) for the PowerShell examples, [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli)/[Bicep](https://learn.microsoft.com/azure/azure-resource-manager/bicep/install), [Azure Developer CLI (`azd`)](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd), [Visual Studio Code](https://code.visualstudio.com/download), and an authenticated subscription. You need permission to create Foundry, Cosmos DB, and data-plane role assignments. The examples use local port 8000; you can select another free port.
+
+> **Important:** Windows PowerShell 5.1 is not supported for these examples. It may be the default terminal on the lab VM, and installing PowerShell 7 does not replace it. Windows PowerShell 5.1 writes a UTF-8 byte order mark (BOM) with `-Encoding utf8`, which prevents the Python client from reading the generated JSON request and can affect loading `.env`.
+
+**Install and select PowerShell 7**
+
+Before continuing, install PowerShell 7 if it is not already available. On Windows, run:
+
+```powershell
+winget install --id Microsoft.PowerShell --source winget
+```
+
+If `winget` is unavailable on the lab VM, use the MSI installer from the [PowerShell installation instructions](https://learn.microsoft.com/powershell/scripting/install/install-powershell-on-windows). After installation, restart VS Code so it detects the new shell.
 
 1. If you haven't already done so, clone the [lab source repository](https://github.com/MicrosoftLearning/mslearn-ai-multi-agents/tree/main), or fork the repository and clone your fork:
 
@@ -40,15 +52,22 @@ git clone https://github.com/MicrosoftLearning/mslearn-ai-multi-agents.git
 ```
 
 2. Open the cloned repository in Visual Studio Code.
-3. From the VS Code terminal, validate the required tools, credentials, and active subscription:
+3. In VS Code, open the Command Palette (**Ctrl+Shift+P**), run **Terminal: Select Default Profile**, and select **PowerShell** (PowerShell 7, `pwsh`), not **Windows PowerShell** (`powershell.exe`). Close any existing Windows PowerShell terminals and open a new terminal.
+4. From the new VS Code terminal, validate the shell version, required tools, credentials, and active subscription:
 
 ```powershell
+$PSVersionTable.PSVersion
+if ($PSVersionTable.PSVersion.Major -lt 7) {
+  throw 'PowerShell 7 or later is required. Open a pwsh terminal before continuing.'
+}
 cd Allfiles\04-contoso-capital-a2a-communication
 az version
 azd version
 python --version
 az account show --output table
 ```
+
+Confirm that the PowerShell version has a `Major` value of **7 or greater**. Use this profile for every PowerShell terminal in the lab.
 
 **Architecture checkpoint**
 
@@ -102,7 +121,7 @@ azd env set FOUNDRY_MODEL_NAME gpt-5.4-mini
 azd env set FOUNDRY_MODEL_CATALOG_NAME gpt-5.4-mini
 azd env set FOUNDRY_MODEL_VERSION 2026-03-17
 azd provision
-azd env get-values | Out-File .env -Encoding utf8
+azd env get-values | Out-File .env -Encoding utf8NoBOM
 Remove-Item Env:AZURE_DEV_USER_AGENT
 ```
 
@@ -367,7 +386,7 @@ python scripts/preflight.py
 
 ## Task 5: Run the solution
 
-Use two terminals at the lab root, each with the virtual environment activated. Terminal 1 runs Uvicorn; Terminal 2 runs clients and validation. Temporary environment variables are terminal-local. Keep Uvicorn running until Task 7.
+Use two PowerShell 7 or later terminals at the lab root, each with the virtual environment activated. Check `$PSVersionTable.PSVersion.Major` in each terminal before activating the environment; it must be **7 or greater**. Terminal 1 runs Uvicorn; Terminal 2 runs clients and validation. Temporary environment variables are terminal-local. Keep Uvicorn running until Task 7.
 
 **Start the A2A server**
 
@@ -445,7 +464,7 @@ az account show --output table
 
 `Test-Path` must return `True`, and the next command must display populated `COSMOS_ENDPOINT` and `COSMOS_DATABASE_NAME` lines.
 
-6. If `.env` is missing or either value is empty, rerun `azd env get-values | Out-File .env -Encoding utf8` from the lab root before continuing.
+6. If `.env` is missing or either value is empty, rerun `azd env get-values | Out-File .env -Encoding utf8NoBOM` in PowerShell 7 or later from the lab root before continuing.
 7. Confirm that `az account show` displays the account used to provision the lab.
 
 8. Run the entire block, including `@'` and `'@ | python -`, to pass the Python script to the active environment:
@@ -567,9 +586,11 @@ Its current `_etag` should match `recovered_etag` until another write changes th
 $request = Get-Content assets/a2a-request.json -Raw | ConvertFrom-Json
 $request.id = 'request-fabrikam-001'
 $request.params.tenantId = 'fabrikam'
-$request | ConvertTo-Json -Depth 10 | Set-Content artifacts-a2a-request-fabrikam.json -Encoding utf8
+$request | ConvertTo-Json -Depth 10 | Set-Content artifacts-a2a-request-fabrikam.json -Encoding utf8NoBOM
 python -m src.main send --url http://127.0.0.1:8000/a2a --message artifacts-a2a-request-fabrikam.json
 ```
+
+> **Troubleshooting:** `utf8NoBOM` explicitly saves the request without a BOM and requires PowerShell 7 or later for this lab. If you see `JSONDecodeError: Unexpected UTF-8 BOM`, the client has not sent the request to the server. Switch to a PowerShell 7 terminal, activate the virtual environment, and rerun the entire block to overwrite the temporary request before retrying. If `.env` was also generated in Windows PowerShell 5.1, regenerate it using the BOM-free command earlier in this task.
 
 27. Confirm that Terminal 2 prints this error body and no `response_id`:
 
