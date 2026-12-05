@@ -198,7 +198,7 @@ resource learnerModelRole 'Microsoft.Authorization/roleAssignments@2022-04-01' =
   }
 }
 
-resource agentModelRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+resource projectModelRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: guid(foundryAccount.id, foundryProject.id, cognitiveServicesOpenAIUserRole)
   scope: foundryAccount
   properties: {
@@ -208,18 +208,10 @@ resource agentModelRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
-resource agentCosmosDataRole 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments@2024-11-15' = {
-  parent: cosmos
-  name: guid(cosmos.id, foundryProject.id, cosmosDataContributorRoleId)
-  properties: {
-    principalId: foundryProject.identity.principalId
-    roleDefinitionId: '${cosmos.id}/sqlRoleDefinitions/${cosmosDataContributorRoleId}'
-    scope: cosmos.id
-  }
-}
-
+output cosmosAccountName string = cosmos.name
 output cosmosEndpoint string = cosmos.properties.documentEndpoint
 output foundryAccountName string = foundryAccount.name
+output foundryAccountId string = foundryAccount.id
 output foundryProjectId string = foundryProject.id
 output foundryProjectName string = foundryProject.name
 output foundryProjectEndpoint string = 'https://${foundryAccount.name}.services.ai.azure.com/api/projects/${foundryProject.name}'

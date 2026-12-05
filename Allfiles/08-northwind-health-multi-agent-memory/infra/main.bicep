@@ -21,12 +21,14 @@ module memoryResources 'memory-resources.bicep' = {
 }
 
 output AZURE_RESOURCE_GROUP_NAME string = resourceGroup().name
+output AZURE_COSMOS_ACCOUNT_NAME string = memoryResources.outputs.cosmosAccountName
 output AZURE_COSMOS_ENDPOINT string = memoryResources.outputs.cosmosEndpoint
 output AZURE_COSMOS_DATABASE_NAME string = 'clinical-memory-db'
 output AZURE_COSMOS_MEMORY_CONTAINER string = 'patient-memories'
 output AZURE_COSMOS_AUDIT_CONTAINER string = 'memory-audit'
 output FOUNDRY_PROJECT_ID string = memoryResources.outputs.foundryProjectId
 output FOUNDRY_ACCOUNT_NAME string = memoryResources.outputs.foundryAccountName
+output FOUNDRY_ACCOUNT_ID string = memoryResources.outputs.foundryAccountId
 output FOUNDRY_PROJECT_NAME string = memoryResources.outputs.foundryProjectName
 output FOUNDRY_PROJECT_ENDPOINT string = memoryResources.outputs.foundryProjectEndpoint
 output AZURE_OPENAI_ENDPOINT string = memoryResources.outputs.foundryOpenAIEndpoint

@@ -40,6 +40,8 @@ By the end of this exercise, you will be able to:
 
 Install [Python 3.13](https://www.python.org/downloads/), [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), [Azure Developer CLI 1.27.1 or later](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd), [Git](https://git-scm.com/downloads), [Visual Studio Code](https://code.visualstudio.com/download), and the [Python](https://marketplace.visualstudio.com/items?itemName=ms-python.python), [Bicep](https://marketplace.visualstudio.com/items?itemName=ms-azuretools.vscode-bicep), and [Foundry Toolkit](https://marketplace.visualstudio.com/items?itemName=ms-windows-ai-studio.windows-ai-studio) extensions. You need permission to create a Cosmos DB account, Foundry account and project, model deployments, hosted agent, and role assignments. Vector search and model availability vary by region.
 
+You also need permission to create Cosmos DB SQL data-plane role assignments and Azure RBAC assignments on the Foundry account after deploying the hosted agent. Contributor access alone does not permit Azure RBAC assignment; use an approved identity with Role Based Access Control Administrator access on the lab resource group, or have your instructor perform the assignment steps.
+
 **Clone and open the repository**
 
 1. If you haven't already done so, clone the [lab source repository](https://github.com/MicrosoftLearning/mslearn-ai-multi-agents/tree/main), or fork the repository and clone your fork:
@@ -143,7 +145,7 @@ azd env get-values | Out-File .env -Encoding utf8NoBOM
 
 **Verify the generated environment**
 
-10. Confirm that `.env` includes `FOUNDRY_PROJECT_ENDPOINT`, `FOUNDRY_MODEL_NAME`, `AZURE_COSMOS_ENDPOINT`, the database and memory/audit container names, `AZURE_OPENAI_ENDPOINT`, and the embedding deployment name. `AZURE_OPENAI_ENDPOINT` points to the Foundry `AIServices` account, not a separate `kind: OpenAI` account.
+10. Confirm that `.env` includes `FOUNDRY_PROJECT_ENDPOINT`, `FOUNDRY_MODEL_NAME`, `AZURE_COSMOS_ENDPOINT`, the database and memory/audit container names, `AZURE_OPENAI_ENDPOINT`, and the embedding deployment name. Also confirm that `AZURE_COSMOS_ACCOUNT_NAME`, `FOUNDRY_ACCOUNT_ID`, and `AZURE_RESOURCE_GROUP_NAME` are populated; these identify the resources for the hosted agent's role assignments in Task 5. `AZURE_OPENAI_ENDPOINT` points to the Foundry `AIServices` account, not a separate `kind: OpenAI` account.
 11. Allow data-plane RBAC to propagate.
 12. Do not add account keys, connection strings, or tokens.
 
@@ -424,9 +426,12 @@ Ingestion reports each memory ID, patient partition, RU charge, and whether Cosm
 azd ai agent run memory-coordinator --no-client
 ```
 
-10. In the first terminal, invoke the local agent with a patient-specific question:
+The service's `startupCommand: python agent.py` in `azure.yaml` supplies the local entry point. If the runner reports that it cannot determine the entry point, confirm that you have the updated file, or run `azd ai agent run memory-coordinator --no-client --start-command "python agent.py"`.
+
+10. Wait for the server to listen on port 8088. In the first terminal, confirm readiness returns `StatusCode: 200`, then invoke the local agent with a patient-specific question:
 
 ```powershell
+Invoke-WebRequest http://localhost:8088/readiness -ErrorAction Stop | Select-Object StatusCode
 azd ai agent invoke memory-coordinator --local --new-session "What reminder and appointment preferences should the care team consider? Cite the supporting memory IDs."
 ```
 
@@ -437,14 +442,97 @@ azd ai agent invoke memory-coordinator --local --new-session "What reminder and 
 
 **Deploy and invoke the Hosted Agent**
 
-13. Deploy the same tested code to Foundry, then invoke the remote agent:
+13. Deploy the same tested code to Foundry. Stop if deployment fails:
 
 ```powershell
 azd deploy memory-coordinator
+if ($LASTEXITCODE -ne 0) {
+  throw 'Hosted agent deployment failed. Resolve the error before assigning access or invoking the agent.'
+}
+```
+
+14. Grant the deployed agent access before invoking it. Local commands use your signed-in identity, but hosted code uses the agent's own [instance identity](https://learn.microsoft.com/azure/foundry/agents/concepts/hosted-agent-token-service), not the project managed identity. The instance identity is available only after the agent has been created.
+
+Run this block in the first terminal from the lab root. It reads the deployed agent name from the selected `azd` environment and retrieves its principal ID without a Microsoft Graph lookup:
+
+```powershell
+$envJson = azd env get-values --output json
+if ($LASTEXITCODE -ne 0) {
+  throw 'Could not read the selected azd environment.'
+}
+$values = ($envJson -join "`n") | ConvertFrom-Json -ErrorAction Stop
+$required = @(
+  'AZURE_SUBSCRIPTION_ID'
+  'AZURE_RESOURCE_GROUP_NAME'
+  'AZURE_COSMOS_ACCOUNT_NAME'
+  'AZURE_COSMOS_DATABASE_NAME'
+  'AZURE_COSMOS_MEMORY_CONTAINER'
+  'FOUNDRY_ACCOUNT_ID'
+  'FOUNDRY_PROJECT_ENDPOINT'
+  'AGENT_MEMORY_COORDINATOR_NAME'
+)
+$missing = @($required | Where-Object {
+  [string]::IsNullOrWhiteSpace($values.$_)
+})
+if ($missing.Count -gt 0) {
+  throw "Missing deployment values: $($missing -join ', '). Select the correct azd environment and verify provisioning and agent deployment."
+}
+
+$projectEndpoint = $values.FOUNDRY_PROJECT_ENDPOINT.TrimEnd('/')
+$agentName = $values.AGENT_MEMORY_COORDINATOR_NAME
+$agentPrincipalId = az rest --method GET --url "$projectEndpoint/agents/${agentName}?api-version=v1" --resource https://ai.azure.com --query instance_identity.principal_id --output tsv
+if ($LASTEXITCODE -ne 0) {
+  throw 'Could not retrieve the hosted agent instance identity.'
+}
+$parsedPrincipalId = [guid]::Empty
+if (-not [guid]::TryParse($agentPrincipalId, [ref]$parsedPrincipalId)) {
+  throw 'The deployed agent did not return a valid instance identity principal ID. Do not use the project identity as a substitute.'
+}
+$agentPrincipalId = $parsedPrincipalId.ToString()
+
+$memoryScope = "/dbs/$($values.AZURE_COSMOS_DATABASE_NAME)/colls/$($values.AZURE_COSMOS_MEMORY_CONTAINER)"
+az cosmosdb sql role assignment create --subscription $values.AZURE_SUBSCRIPTION_ID --resource-group $values.AZURE_RESOURCE_GROUP_NAME --account-name $values.AZURE_COSMOS_ACCOUNT_NAME --role-assignment-id $agentPrincipalId --principal-id $agentPrincipalId --role-definition-id 00000000-0000-0000-0000-000000000001 --scope $memoryScope
+if ($LASTEXITCODE -ne 0) {
+  throw 'Could not grant Cosmos DB memory read access to the agent identity. Check SQL role-assignment permissions.'
+}
+
+az role assignment create --assignee-object-id $agentPrincipalId --assignee-principal-type ServicePrincipal --role 'Cognitive Services OpenAI User' --scope $values.FOUNDRY_ACCOUNT_ID
+if ($LASTEXITCODE -ne 0) {
+  throw 'Could not grant embedding model access to the agent identity. Check Azure RBAC assignment permissions.'
+}
+```
+
+The Cosmos DB built-in Data Reader role (`00000000-0000-0000-0000-000000000001`) permits recall only within the memory container. The hosted tool has no memory-write, pruning, consolidation, or audit-write grant. Reusing the principal ID as the Cosmos role-assignment ID lets you rerun the block without creating another assignment for the same agent.
+
+The OpenAI role permits the tool to generate embeddings at the account endpoint. The project retains its separate model-access assignment for project-proxied chat inference; that assignment does not authorize the hosted identity to query Cosmos DB.
+
+15. Allow several minutes for both data-plane role assignments to propagate. Then invoke a fresh hosted session:
+
+```powershell
 azd ai agent invoke memory-coordinator --new-session "What reminder and appointment preferences should the care team consider? Cite the supporting memory IDs."
 ```
 
-Foundry hosts the Responses endpoint and model call. The tool queries Cosmos DB using the project managed identity; patient memory remains in Cosmos DB.
+16. Confirm that the response cites retrieved memory IDs. A response saying that patient-memory lookup failed is not a successful validation, even if the command completes.
+
+**Troubleshoot a hosted lookup failure**
+
+17. Fetch console and system logs for the last hosted invocation:
+
+```powershell
+azd ai agent monitor memory-coordinator --type console --tail 100
+azd ai agent monitor memory-coordinator --type system --tail 100
+```
+
+If needed, add `--session-id` with the session ID from the failed invocation. Do not share access tokens, identity headers, patient content, or full environment dumps.
+
+- For an embedding authentication or authorization error, verify the instance identity's OpenAI role on the Foundry account.
+- For a Cosmos DB authorization error, verify its SQL Data Reader assignment and memory-container scope, not an Azure control-plane Contributor role.
+- For a missing environment value or container startup error, check the deployed service's environment mapping and `startupCommand` in `azure.yaml`; redeploy after correcting code or service configuration.
+- If the assignments were just created, wait for propagation and retry with `--new-session`. A role-assignment change alone does not require redeploying the agent.
+
+If provisioning succeeded but the resource-identifying outputs are missing, select the environment used for this lab, run `azd env refresh`, and verify its outputs before retrying the access block. If you provisioned an older template without the new outputs, rerun `azd provision` with the updated template, then regenerate `.env` using the Task 3 export command.
+
+Foundry hosts the Responses endpoint and model call. The tool generates embeddings and queries Cosmos DB using the hosted agent's instance identity; patient memory remains in Cosmos DB.
 
 ## Task 6: Validate the implementation
 
