@@ -35,6 +35,10 @@ By the end of this exercise, you will be able to:
 
 ## Task 1: Prepare the lab
 
+> **PowerShell prerequisite:** Use [PowerShell 7 or later](https://learn.microsoft.com/powershell/scripting/install/install-powershell) for the PowerShell examples. On Windows, install it with `winget install --id Microsoft.PowerShell --source winget`, or use the MSI installer if `winget` is unavailable. Restart VS Code, run **Terminal: Select Default Profile** from the Command Palette, and select **PowerShell** (`pwsh`), not **Windows PowerShell** (`powershell.exe`). Close existing terminals and use this profile for every PowerShell terminal in the lab.
+
+> **Encoding:** Windows PowerShell 5.1 adds a byte order mark (BOM) with `-Encoding utf8`, which can affect Python loading `.env`. The exports below use `utf8NoBOM` explicitly. If you previously generated `.env` in Windows PowerShell 5.1, rerun the environment export in PowerShell 7 after provisioning.
+
 **Review the architecture**
 
 ```mermaid
@@ -72,6 +76,9 @@ git clone https://github.com/MicrosoftLearning/mslearn-ai-multi-agents.git
 4. Validate the required tools from the VS Code terminal:
 
 ```powershell
+if ($PSVersionTable.PSVersion.Major -lt 7) {
+  throw 'PowerShell 7 or later is required. Open a pwsh terminal before continuing.'
+}
 cd Allfiles\10-fabrikam-zero-trust-security
 az version
 azd version
@@ -253,7 +260,7 @@ azd env set FOUNDRY_MODEL_CATALOG_NAME gpt-5.4-mini
 azd env set FOUNDRY_MODEL_VERSION 2026-03-17
 az bicep build --file infra/main.bicep
 azd provision
-azd env get-values | Out-File .env -Encoding utf8
+azd env get-values | Out-File .env -Encoding utf8NoBOM
 Remove-Item Env:AZURE_DEV_USER_AGENT
 python scripts/preflight.py
 ```

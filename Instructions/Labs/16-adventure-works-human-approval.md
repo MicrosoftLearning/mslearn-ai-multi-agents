@@ -31,6 +31,10 @@ By the end of this exercise, you will be able to:
 
 ## Task 1: Prepare the lab
 
+> **PowerShell prerequisite:** Use [PowerShell 7 or later](https://learn.microsoft.com/powershell/scripting/install/install-powershell) for the PowerShell examples. On Windows, install it with `winget install --id Microsoft.PowerShell --source winget`, or use the MSI installer if `winget` is unavailable. Restart VS Code, run **Terminal: Select Default Profile** from the Command Palette, and select **PowerShell** (`pwsh`), not **Windows PowerShell** (`powershell.exe`). Close existing terminals and use this profile for every PowerShell terminal in the lab.
+
+> **Encoding:** Windows PowerShell 5.1 adds a byte order mark (BOM) with `-Encoding utf8`, which can affect Python loading `.env`. The exports below use `utf8NoBOM` explicitly. If you previously generated `.env` in Windows PowerShell 5.1, rerun the environment export in PowerShell 7 after provisioning.
+
 1. Install [Python 3.10 or later](https://www.python.org/downloads/), [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), [Azure Developer CLI](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd), and [Bicep](https://learn.microsoft.com/azure/azure-resource-manager/bicep/install).
 
 You need an Azure subscription and permission to create Cosmos DB, Service Bus, and role assignments. Use your signed-in identity through `DefaultAzureCredential`.
@@ -50,6 +54,9 @@ git clone https://github.com/MicrosoftLearning/mslearn-ai-multi-agents.git
 4. Validate the required tools, credentials, and active subscription from the VS Code terminal:
 
 ```powershell
+if ($PSVersionTable.PSVersion.Major -lt 7) {
+  throw 'PowerShell 7 or later is required. Open a pwsh terminal before continuing.'
+}
 cd Allfiles\16-adventure-works-human-approval
 az version
 azd version
@@ -106,7 +113,7 @@ $principalId = az ad signed-in-user show --query id --output tsv
 azd env set AZURE_PRINCIPAL_ID $principalId
 az bicep build --file infra/main.bicep
 azd provision
-azd env get-values | Out-File .env -Encoding utf8
+azd env get-values | Out-File .env -Encoding utf8NoBOM
 Remove-Item Env:AZURE_DEV_USER_AGENT
 ```
 

@@ -33,6 +33,10 @@ By the end of this exercise, you will be able to:
 
 ## Task 1: Prepare the lab
 
+> **PowerShell prerequisite:** Use [PowerShell 7 or later](https://learn.microsoft.com/powershell/scripting/install/install-powershell) for the PowerShell examples. On Windows, install it with `winget install --id Microsoft.PowerShell --source winget`, or use the MSI installer if `winget` is unavailable. Restart VS Code, run **Terminal: Select Default Profile** from the Command Palette, and select **PowerShell** (`pwsh`), not **Windows PowerShell** (`powershell.exe`). Close existing terminals and use this profile for every PowerShell terminal in the lab.
+
+> **Encoding:** Windows PowerShell 5.1 adds a byte order mark (BOM) with `-Encoding utf8`, which can affect Python loading `.env` and JSON manifest readers. The exports below use `utf8NoBOM` explicitly. If you previously generated `.env` in Windows PowerShell 5.1, rerun the environment export in PowerShell 7 after provisioning.
+
 You need [Python 3.11 or later](https://www.python.org/downloads/), [Git](https://git-scm.com/downloads), [Visual Studio Code](https://code.visualstudio.com/download), [Docker Desktop or Docker Engine](https://docs.docker.com/get-docker/), [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), [Azure Developer CLI](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd), and the VS Code [Python](https://marketplace.visualstudio.com/items?itemName=ms-python.python) and [Bicep](https://marketplace.visualstudio.com/items?itemName=ms-azuretools.vscode-bicep) extensions. For Azure work, you need a precreated resource group or permission to create one, plus permission to create a Log Analytics workspace, a Container Apps environment, a Container App, a Basic Azure Container Registry, and a user-assigned managed identity. You also need permission to assign the registry-scoped `AcrPull` role to that identity and to push images to the registry (for example, Contributor access plus Role Based Access Control Administrator access scoped to the lab resource group). In Microsoft Entra ID, you need permission to create and manage the lab API application registration and authorize Azure CLI for its delegated scope. Use only the synthetic assets supplied with this lab.
 
 **Clone and open the repository**
@@ -50,6 +54,9 @@ git clone https://github.com/MicrosoftLearning/mslearn-ai-multi-agents.git
 3. Validate the required tools, credentials, and active subscription from the VS Code terminal:
 
 ```powershell
+if ($PSVersionTable.PSVersion.Major -lt 7) {
+  throw 'PowerShell 7 or later is required. Open a pwsh terminal before continuing.'
+}
 cd Allfiles\06-northwind-health-mcp-tools
 az version
 azd version
@@ -368,7 +375,7 @@ $body = @{
   }
 } | ConvertTo-Json -Depth 8 -Compress
 $manifestPath = Join-Path $PWD '.lab06-app-manifest.json'
-$body | Set-Content $manifestPath -Encoding utf8
+$body | Set-Content $manifestPath -Encoding utf8NoBOM
 try {
   az rest --method PATCH --url "https://graph.microsoft.com/v1.0/applications/$($app.id)" --headers Content-Type=application/json --body "@$manifestPath"
   if ($LASTEXITCODE -ne 0) { throw 'Could not configure the lab API scope and authorized Azure CLI client. Check application ownership and tenant policy.' }
@@ -381,7 +388,7 @@ azd env set MCP_ENTRA_CLIENT_ID $app.appId
 azd env set MCP_ENTRA_TENANT_ID $tenantId
 azd env set MCP_ENTRA_APP_OBJECT_ID $app.id
 azd provision
-azd env get-values | Out-File .env -Encoding utf8
+azd env get-values | Out-File .env -Encoding utf8NoBOM
 ```
 
 6. If provisioning fails, inspect the first Azure deployment error. Regional Container Apps availability, Entra application permissions, role assignments, or an invalid environment setting are common causes.

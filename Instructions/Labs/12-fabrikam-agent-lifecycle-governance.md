@@ -33,6 +33,10 @@ By the end of this exercise, you will be able to:
 
 ## Task 1: Prepare the lab
 
+> **PowerShell prerequisite:** Use [PowerShell 7 or later](https://learn.microsoft.com/powershell/scripting/install/install-powershell) for the PowerShell examples. On Windows, install it with `winget install --id Microsoft.PowerShell --source winget`, or use the MSI installer if `winget` is unavailable. Restart VS Code, run **Terminal: Select Default Profile** from the Command Palette, and select **PowerShell** (`pwsh`), not **Windows PowerShell** (`powershell.exe`). Close existing terminals and use this profile for every PowerShell terminal in the lab.
+
+> **Encoding:** Windows PowerShell 5.1 adds a byte order mark (BOM) with `-Encoding utf8`, which can affect Python loading `.env`. The exports below use `utf8NoBOM` explicitly. If you previously generated `.env` in Windows PowerShell 5.1, rerun the environment export in PowerShell 7 after provisioning.
+
 1. Install [Python 3.10+](https://www.python.org/downloads/), [Azure CLI 2.80+](https://learn.microsoft.com/cli/azure/install-azure-cli), [Azure Developer CLI 1.23+](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd), and the [`azure.ai.agents` azd extension](https://learn.microsoft.com/azure/foundry/agents/how-to/install-cli-foundry-extensions).
 2. Use a subscription with Foundry availability, permission to create an account and project, permission to deploy the selected model, and project access that allows prompt-agent version management.
 
@@ -46,6 +50,9 @@ git clone https://github.com/MicrosoftLearning/mslearn-ai-multi-agents.git
 5. Validate the required tools, credentials, and active subscription from the VS Code terminal:
 
 ```powershell
+if ($PSVersionTable.PSVersion.Major -lt 7) {
+  throw 'PowerShell 7 or later is required. Open a pwsh terminal before continuing.'
+}
 cd Allfiles\12-fabrikam-agent-lifecycle-governance
 az version
 azd version
@@ -108,7 +115,7 @@ azd env set FOUNDRY_MODEL_NAME $modelDeploymentName
 azd env set FOUNDRY_MODEL_CATALOG_NAME $modelName
 azd env set FOUNDRY_MODEL_VERSION $modelVersion
 azd provision
-azd env get-values | Out-File .env -Encoding utf8
+azd env get-values | Out-File .env -Encoding utf8NoBOM
 Remove-Item Env:AZURE_DEV_USER_AGENT
 ```
 

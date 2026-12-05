@@ -49,6 +49,10 @@ By the end of this exercise, you will be able to:
 
 ## Task 1: Prepare the lab
 
+> **PowerShell prerequisite:** Use [PowerShell 7 or later](https://learn.microsoft.com/powershell/scripting/install/install-powershell) for the PowerShell examples. On Windows, install it with `winget install --id Microsoft.PowerShell --source winget`, or use the MSI installer if `winget` is unavailable. Restart VS Code, run **Terminal: Select Default Profile** from the Command Palette, and select **PowerShell** (`pwsh`), not **Windows PowerShell** (`powershell.exe`). Close existing terminals and use this profile for every PowerShell terminal in the lab.
+
+> **Encoding:** Windows PowerShell 5.1 adds a byte order mark (BOM) with `-Encoding utf8`, which can affect Python loading `.env`. The exports below use `utf8NoBOM` explicitly. If you previously generated `.env` in Windows PowerShell 5.1, rerun the environment export in PowerShell 7 after provisioning.
+
 Install [Python 3.11 or later](https://www.python.org/downloads/), [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), [Azure Developer CLI](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd), [Git](https://git-scm.com/downloads), [Visual Studio Code](https://code.visualstudio.com/download), and the [Python](https://marketplace.visualstudio.com/items?itemName=ms-python.python) and [Bicep](https://marketplace.visualstudio.com/items?itemName=ms-azuretools.vscode-bicep) extensions. You need permission to create Azure AI Search and Azure OpenAI resources and role assignments. Your region must support the selected embedding deployment.
 
 **Clone and open the repository**
@@ -66,6 +70,9 @@ git clone https://github.com/MicrosoftLearning/mslearn-ai-multi-agents.git
 3. Validate the required tools, credentials, and active subscription from the VS Code terminal:
 
 ```powershell
+if ($PSVersionTable.PSVersion.Major -lt 7) {
+  throw 'PowerShell 7 or later is required. Open a pwsh terminal before continuing.'
+}
 cd Allfiles\07-northwind-health-advanced-rag
 az version
 azd version
@@ -157,7 +164,7 @@ azd env new lab07-rag-dev
 azd env set AZURE_LOCATION $azureRegion
 azd env set AZURE_RESOURCE_GROUP $resourceGroupName
 azd provision
-azd env get-values | Out-File .env -Encoding utf8
+azd env get-values | Out-File .env -Encoding utf8NoBOM
 ```
 
 6. If provisioning fails, inspect the first Azure deployment error. Search or model regional availability, model quota, and role-assignment permissions are common causes.

@@ -30,6 +30,10 @@ By the end of this exercise, you will be able to:
 
 ## Task 1: Prepare the lab
 
+> **PowerShell prerequisite:** Use [PowerShell 7 or later](https://learn.microsoft.com/powershell/scripting/install/install-powershell) for the PowerShell examples. On Windows, install it with `winget install --id Microsoft.PowerShell --source winget`, or use the MSI installer if `winget` is unavailable. Restart VS Code, run **Terminal: Select Default Profile** from the Command Palette, and select **PowerShell** (`pwsh`), not **Windows PowerShell** (`powershell.exe`). Close existing terminals and use this profile for every PowerShell terminal in the lab.
+
+> **Encoding:** Windows PowerShell 5.1 adds a byte order mark (BOM) with `-Encoding utf8`, which can affect Python loading `.env`. The exports below use `utf8NoBOM` explicitly. If you previously generated `.env` in Windows PowerShell 5.1, rerun the environment export in PowerShell 7 after provisioning.
+
 1. Install [Python 3.10+](https://www.python.org/downloads/), [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), [Azure Developer CLI](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd), [Visual Studio Code](https://code.visualstudio.com/download) with the [Python](https://marketplace.visualstudio.com/items?itemName=ms-python.python) extension, and [Bicep](https://learn.microsoft.com/azure/azure-resource-manager/bicep/install).
 2. Use an identity with permission to create monitoring resources and assign `Monitoring Metrics Publisher`.
 3. Use only the included synthetic scenario.
@@ -45,6 +49,9 @@ git clone https://github.com/MicrosoftLearning/mslearn-ai-multi-agents.git
 7. Validate the required tools, credentials, and active subscription from the VS Code terminal:
 
 ```powershell
+if ($PSVersionTable.PSVersion.Major -lt 7) {
+  throw 'PowerShell 7 or later is required. Open a pwsh terminal before continuing.'
+}
 cd Allfiles\13-adventure-works-distributed-observability
 az version
 azd version
@@ -92,7 +99,7 @@ azd env set AZURE_LOCATION $azureRegion
 azd env set AZURE_RESOURCE_GROUP $resourceGroupName
 azd env set ALERT_EMAIL <lab-operator-email>
 azd provision
-azd env get-values | Out-File .env -Encoding utf8
+azd env get-values | Out-File .env -Encoding utf8NoBOM
 ```
 
 > Note: If provisioning fails, inspect the first Azure deployment error. Regional monitoring availability, invalid alert email, policy restrictions, and role-assignment permissions are common causes. Correct the cause, then run `azd provision` again.
