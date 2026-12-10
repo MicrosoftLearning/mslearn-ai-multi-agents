@@ -353,6 +353,7 @@ azd env set AZURE_LOCATION $azureRegion
 azd env set AZURE_RESOURCE_GROUP $resourceGroupName
 $tenantId = az account show --query tenantId -o tsv
 $app = az ad app create --display-name "lab06-mcp-api-$((Get-Random))" | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($app.id)) { throw 'Could not create the lab API application registration.' }
 $scopeId = [guid]::NewGuid().ToString()
 $body = @{
   identifierUris = @("api://$($app.appId)")
@@ -368,17 +369,33 @@ $body = @{
       userConsentDisplayName = 'Call Northwind MCP API'
       value = 'access_as_user'
     })
-    preAuthorizedApplications = @(@{
-      appId = '04b07795-8ddb-461a-bbee-02f9e1bf7b46'
-      delegatedPermissionIds = @($scopeId)
-    })
   }
-} | ConvertTo-Json -Depth 8 -Compress
+}
 $manifestPath = Join-Path $PWD '.lab06-app-manifest.json'
-$body | Set-Content $manifestPath -Encoding utf8NoBOM
 try {
+  $body | ConvertTo-Json -Depth 8 -Compress | Set-Content $manifestPath -Encoding utf8NoBOM
   az rest --method PATCH --url "https://graph.microsoft.com/v1.0/applications/$($app.id)" --headers Content-Type=application/json --body "@$manifestPath"
-  if ($LASTEXITCODE -ne 0) { throw 'Could not configure the lab API scope and authorized Azure CLI client. Check application ownership and tenant policy.' }
+  if ($LASTEXITCODE -ne 0) { throw 'Could not create the lab API scope. Check application ownership and tenant policy.' }
+
+  $scopeReady = $false
+  for ($attempt = 1; $attempt -le 6; $attempt++) {
+    $registeredApp = az rest --method GET --url "https://graph.microsoft.com/v1.0/applications/$($app.id)?`$select=api" | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0) { throw 'Could not read back the lab API scope from Microsoft Graph.' }
+    $scopeReady = @($registeredApp.api.oauth2PermissionScopes | Where-Object {
+      $_.id -eq $scopeId -and $_.value -eq 'access_as_user' -and $_.isEnabled
+    }).Count -eq 1
+    if ($scopeReady) { break }
+    if ($attempt -lt 6) { Start-Sleep -Seconds 5 }
+  }
+  if (-not $scopeReady) { throw "The lab API scope is not visible yet. Keep application object ID $($app.id) and scope ID $scopeId; retry the scope read-back and authorization after propagation. Do not generate a replacement scope ID." }
+
+  $body.api.preAuthorizedApplications = @(@{
+    appId = '04b07795-8ddb-461a-bbee-02f9e1bf7b46'
+    delegatedPermissionIds = @($scopeId)
+  })
+  $body | ConvertTo-Json -Depth 8 -Compress | Set-Content $manifestPath -Encoding utf8NoBOM
+  az rest --method PATCH --url "https://graph.microsoft.com/v1.0/applications/$($app.id)" --headers Content-Type=application/json --body "@$manifestPath"
+  if ($LASTEXITCODE -ne 0) { throw 'Could not authorize Azure CLI for the existing lab API scope. Retry this authorization update after propagation; check application ownership and tenant policy if it still fails.' }
 } finally {
   Remove-Item $manifestPath -ErrorAction SilentlyContinue
 }
@@ -391,7 +408,9 @@ azd provision
 azd env get-values | Out-File .env -Encoding utf8NoBOM
 ```
 
-6. If provisioning fails, inspect the first Azure deployment error. Regional Container Apps availability, Entra application permissions, role assignments, or an invalid environment setting are common causes.
+The scope must exist before Microsoft Graph accepts a client preauthorization referencing its ID. The commands create `access_as_user` first, wait for the same enabled scope ID to be readable, and then authorize Azure CLI in a separate PATCH. If an earlier attempt failed with `api.preAuthorizedApplications.delegatedPermissionIds`, reuse the application with `$app = az ad app show --id <application-object-id> | ConvertFrom-Json` instead of running `az ad app create` again. If it already exposes an enabled `access_as_user` scope, reuse that scope's ID as `$scopeId` instead of generating a new GUID, then resume at `$body = @{`. Do not replace an existing enabled scope with a different ID.
+
+6. If provisioning fails, inspect the first Azure deployment error. Regional Container Apps availability, Entra application permissions, role assignments, or an invalid environment setting are common causes. An `api.preAuthorizedApplications.delegatedPermissionIds` error occurs in the Microsoft Graph setup before `azd provision`; changing Azure resource policy or registry dependencies will not fix it.
 7. Correct the cause, then run `azd provision` again.
 
 **Verify the generated environment**
